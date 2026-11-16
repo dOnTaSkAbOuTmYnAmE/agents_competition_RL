@@ -12,6 +12,8 @@ class EntitiesEncoder(torch.nn.Module):
 
         self.bullet_encoder = torch.nn.Linear(bullet_features, out_features)
 
+        self.out_features = out_features
+
 
     def forward(self, agent,  allies, enemies, bullets):
         agent_token = self.agent_encoder(agent)
@@ -21,6 +23,6 @@ class EntitiesEncoder(torch.nn.Module):
 
         tokens = torch.cat([
             agent_token, ally_tokens, enemy_tokens, bullet_tokens
-        ])
+        ], dim=0)
 
         return tokens

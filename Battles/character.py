@@ -1,23 +1,29 @@
 import pygame
 import math
+import torch
+from enum import IntEnum
 
-from bullet import Bullet
+from projectile import Projectile
+
+from settings import *
+
+# class EncodeType(IntEnum):
+#     Agent = 0
+#     Ally = 1
+
 
 class Character:
-    """
-    A circular character with movement, shooting, and health.
-    """
-
     def __init__(
         self,
         x,
         y,
         color,
         controls,
+        id,
         radius=20,
         speed=220,
         max_health=100,
-        team = 1
+        team = 1,
     ):
         self.x = float(x)
         self.y = float(y)
@@ -31,6 +37,8 @@ class Character:
 
         self.controls = controls
 
+        self.id = id
+
         # Last movement direction.
         # Defaults to facing down.
         self.direction = (0, 1)
@@ -38,6 +46,10 @@ class Character:
         # Shooting settings.
         self.shoot_cooldown = 0.25
         self.shoot_timer = 0.0
+        self.reload_timer = 0.0
+
+        self.max_ammunition = 10
+        self.ammunition = self.max_ammunition
 
         self.bullet_speed = 500
         self.bullet_damage = 20
@@ -46,60 +58,51 @@ class Character:
 
         self.team = team
 
-    def handle_input(self, keys, environment, dt):
+
+    def handle_input(self, input, environment, dt):
         if not self.alive:
             return
 
-        # Determine movement direction.
-        dx = 0
-        dy = 0
+        dx = input[0]
+        dy = input[1]
 
-        if keys[self.controls["left"]]:
-            dx -= 1
+        length =  math.sqrt(dx**2 + dy**2)
 
-        if keys[self.controls["right"]]:
-            dx += 1
+        if length != 0:
+            if length > 1:
+                length = math.sqrt(dx * dx + dy * dy)
 
-        if keys[self.controls["up"]]:
-            dy -= 1
+                dx /= length
+                dy /= length
 
-        if keys[self.controls["down"]]:
-            dy += 1
-
-        # Normalize diagonal movement.
-        # This prevents diagonal movement from being faster.
-        if dx != 0 or dy != 0:
-            length = math.sqrt(dx * dx + dy * dy)
-
-            dx /= length
-            dy /= length
-
-            # Update facing direction.
-            # If moving diagonally, the bullet will also
-            # travel diagonally.
             self.direction = (dx, dy)
 
-        # Move horizontally and vertically separately.
-        # This allows sliding along obstacles.
         self.move(dx * self.speed * dt, 0, environment)
         self.move(0, dy * self.speed * dt, environment)
 
-        # Shooting cooldown.
+
+
         self.shoot_timer = max(
             0,
             self.shoot_timer - dt
         )
 
-        # Shoot while the fire button is held.
-        if keys[self.controls["shoot"]]:
-            self.shoot(environment)
+        if self.reload_timer > 0:
+            self.reload_timer -= dt
+
+            if self.reload_timer <= 0:
+                self.ammunition = self.max_ammunition
+
+        elif input[2] > 0 and self.shoot_timer <= 0:
+            if self.ammunition > 0:
+                self.shoot(environment)
+                self.ammunition -= 1
+
+            else:
+                self.reload_timer = 5.0
+
 
     def move(self, dx, dy, environment):
-        """
-        Move the character while respecting world boundaries
-        and obstacles.
-        """
-
         if not self.alive:
             return
 
@@ -135,10 +138,6 @@ class Character:
                     self.y -= dy
 
     def shoot(self, environment):
-        """
-        Create a bullet in the character's facing direction.
-        """
-
         if not self.alive:
             return
 
@@ -155,18 +154,19 @@ class Character:
         bullet_x = self.x + direction_x * spawn_distance
         bullet_y = self.y + direction_y * spawn_distance
 
-        bullet = Bullet(
+        bullet = Projectile(
             x=bullet_x,
             y=bullet_y,
             direction=self.direction,
-            owner=self,
+            owner=self.id,
             speed=self.bullet_speed,
-            damage=self.bullet_damage
+            damage=self.bullet_damage,
+            radius=PROJECTILE_RADIUS
         )
 
         environment.bullets.append(bullet)
 
-    def take_damage(self, damage):
+    def take_damage(self, damage, damager, environment):
         if not self.alive:
             return
 
@@ -175,6 +175,11 @@ class Character:
         if self.health <= 0:
             self.health = 0
             self.alive = False
+
+            environment.hit_events.append((self.id, damager, True))
+        else:
+            environment.hit_events.append((self.id, damager, False))
+            
 
     def draw(self, surface):
         # Draw the character.
@@ -222,3 +227,17 @@ class Character:
                 (40, 220, 80),
                 (bar_x, bar_y, health_width, bar_height)
             )
+
+    def encode_as_self(self):
+        return torch.tensor([
+                [self.health / self.max_health, 
+                 self.ammunition / self.max_ammunition, 
+                 self.x, self.y, 
+                 self.direction[0], self.direction[1]]
+            ], dtype=ENCODE_TYPE)
+
+    def encode_as_ally(self):
+        return torch.tensor([self.health / self.max_health, self.ammunition / self.max_ammunition, self.x, self.y, self.direction[0], self.direction[1]], dtype=ENCODE_TYPE)
+
+    def encode_as_enemy(self):
+        return torch.tensor([self.x, self.y, self.direction[0], self.direction[1]], dtype=ENCODE_TYPE)

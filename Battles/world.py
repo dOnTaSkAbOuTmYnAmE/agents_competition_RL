@@ -2,6 +2,7 @@ import math
 import pygame
 
 from character import Character
+from settings import *
 
 SCREEN_WIDTH = 1000
 SCREEN_HEIGHT = 700
@@ -13,10 +14,6 @@ OBSTACLE_COLOR = (110, 115, 125)
 
 
 class Obstacle:
-    """
-    A rectangular obstacle that blocks characters and bullets.
-    """
-
     def __init__(self, x, y, width, height):
         self.rect = pygame.Rect(x, y, width, height)
 
@@ -26,10 +23,6 @@ class Obstacle:
 
 
 class Environment:
-    """
-    Manages the world, characters, bullets, and obstacles.
-    """
-
     def __init__(self, width, height, friendly_fire=False):
         self.width = width
         self.height = height
@@ -40,6 +33,8 @@ class Environment:
         self.bullets = []
         self.obstacles = []
 
+        self.hit_events = []
+
     def add_character(self, character):
         self.characters.append(character)
 
@@ -47,27 +42,14 @@ class Environment:
         self.obstacles.append(obstacle)
 
     def add_collision(self, x, y, width, height):
-        """
-        Convenience method for adding a rectangular solid.
-
-        Characters cannot pass through it, and bullets
-        disappear when they hit it.
-        """
-
         obstacle = Obstacle(x, y, width, height)
         self.add_obstacle(obstacle)
 
         return obstacle
 
+
     @staticmethod
     def circle_rect_collision(cx, cy, radius, rect):
-        """
-        Test collision between a circle and a rectangle.
-
-        The closest point on the rectangle is found, then
-        compared with the circle's radius.
-        """
-
         closest_x = max(
             rect.left,
             min(cx, rect.right)
@@ -106,19 +88,15 @@ class Environment:
     def draw(self, surface):
         surface.fill(BACKGROUND_COLOR)
 
-        # Draw obstacles.
         for obstacle in self.obstacles:
             obstacle.draw(surface)
 
-        # Draw bullets.
         for bullet in self.bullets:
             bullet.draw(surface)
 
-        # Draw characters.
         for character in self.characters:
             character.draw(surface)
 
-        # Draw the world boundary.
         pygame.draw.rect(
             surface,
             (200, 200, 200),
@@ -126,6 +104,12 @@ class Environment:
             2
         )
 
+    def get_hits(self):
+        hits = self.hit_events.copy()
+
+        self.hit_events.clear()
+
+        return hits
 
 
 
@@ -154,8 +138,11 @@ def main():
     player1 = Character(
         x=150,
         y=150,
+        radius=CHARACTER_RADIUS,
+        speed=CHARACTER_SPEED,
         color=(70, 160, 255),
         team=0,
+        id=0,
         controls={
             "up": pygame.K_w,
             "down": pygame.K_s,
@@ -169,8 +156,11 @@ def main():
     player2 = Character(
         x=800,
         y=500,
+        radius=CHARACTER_RADIUS,
+        speed=CHARACTER_SPEED,
         color=(255, 90, 90),
         team=1,
+        id=1,
         controls={
             "up": pygame.K_UP,
             "down": pygame.K_DOWN,
@@ -183,10 +173,6 @@ def main():
     world.add_character(player1)
     world.add_character(player2)
 
-    # Add solid obstacles.
-    world.add_collision(350, 100, 40, 250)
-    world.add_collision(550, 350, 250, 40)
-    world.add_collision(200, 450, 180, 40)
 
     # Main loop.
     running = True

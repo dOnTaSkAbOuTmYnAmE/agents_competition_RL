@@ -1,14 +1,11 @@
 import pygame
+import torch
+import math
+
+from settings import *
 
 BULLET_COLOR = (255, 220, 80)
-class Bullet:
-    """
-    A bullet that travels in a straight line.
-
-    It disappears when it hits an obstacle, a character,
-    or the boundary of the environment.
-    """
-
+class Projectile:
     def __init__(
         self,
         x,
@@ -22,7 +19,14 @@ class Bullet:
         self.x = float(x)
         self.y = float(y)
 
-        self.direction = direction
+        d_x = direction[0]
+        d_y = direction[1]
+
+        mag = math.sqrt(d_x**2 + d_y**2)
+        d_x /= mag
+        d_y /= mag
+
+        self.direction = (d_x, d_y)
         self.owner = owner
 
         self.speed = speed
@@ -63,7 +67,7 @@ class Bullet:
         # Check character collisions.
         for character in environment.characters:
             # A bullet cannot hit its owner.
-            if character is self.owner:
+            if character.id == self.owner:
                 continue
 
             if not character.alive:
@@ -79,7 +83,7 @@ class Bullet:
                 same_team = character.team == self.owner.team
 
                 if (not same_team) or environment.friendly_fire:
-                    character.take_damage(self.damage)
+                    character.take_damage(self.damage, self.owner, environment)
 
                 self.alive = False
                 return
@@ -92,3 +96,6 @@ class Bullet:
                 (round(self.x), round(self.y)),
                 self.radius
             )
+
+    def encode(self):
+        return torch.tensor([self.x, self.y, self.direction[0], self.direction[1]], dtype=ENCODE_TYPE)
