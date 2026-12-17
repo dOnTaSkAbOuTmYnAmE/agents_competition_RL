@@ -1,0 +1,167 @@
+\section{Implementacja}
+
+\subsection{Struktura repozytorium}
+
+% Należy krótko opisać strukturę repozytorium i najważniejsze pliki projektu.
+Pliki projektu zostały uporządkowane w następującej strukturze:
+
+\begin{verbatim}
+repozytorium/
+|-- src/
+|---- networks/
+|------ encoder.py
+|------ model.py
+|---- environment/
+|------ world.py
+|---- character.py
+|---- learn2fight.py
+|---- projectile.py
+|---- settings.py
+|-- report/
+`-- README.md
+\end{verbatim}
+
+W katalogu \texttt{networks} znajdują się definicja enkodera używanego przy kodowaniu tokenów jak i model sieci neuronowej.
+Plik \texttt{world.py} zawiera definicję klasy \texttt{Environment}, służącej do przechowywania stanu i aktualizacji środowiska.
+W \texttt{character.py} zdefiniowana jest klasa \texttt{Character}, używana do przechowywania stanu postaci, która może być kontrolowana przez gracza lub przez agenta.
+Plik \texttt{projectile.py} zawiera definicje klasy \texttt{Projectile}, reprezentującej pociski występujące w środowisku.
+W pliku \texttt{learn2fight.py} znajduje się podstawowa implementacja pętli uczącej dwóch agentów, służąca do przetestowania możliwości nauki podstawowych czynności poruszania i walki.
+Plik \texttt{settings.py} zawiera globalne parametry wykorzystywane w różnych częściach projektu, między innymi do określania rozmiarów postaci i pocisków.
+
+\subsection{Środowisko}
+
+% Należy opisać sposób implementacji środowiska, w szczególności funkcje inicjalizacji epizodu oraz wykonania kroku środowiska.
+Środowisko zostało zaimplementowan w klasie Environment. Inicjalizacja epizodu polega na stworzeniu nowego obiektu tej klasy oraz dodaniu do niego postaci oraz ścian, jeżeli one mają występować na mapie. 
+Postacie dodaje się za pomocą metody \\
+$add\_character(character)$ a ściany za pomocą $add\_collision(x, y, width, height)$
+gdzie:
+
+\begin{itemize}
+    \item character - Obiekt typu Character przedstawiąjący postać mogącą być sterowaną przez agenta lub gracza
+    \item x, y - Koordynaty położenia początku ściany
+    \item width, height - Wysokość i szerokość ściany
+\end{itemize}
+
+Metoda służąca do wykonania kroku środowiska to $update(dt, keys)$
+gdzie:
+\begin{itemize}
+    \item dt - czas, który minął pomiędzy klatkami
+    \item keys - zbiór aktualnie wciśniętych klawiszy
+\end{itemize}
+
+\subsection{Agent bazowy}
+
+% Należy opisać agenta losowego, heurystycznego albo inny baseline wykorzystany do porównania z agentem uczącym się.
+Agentem bazowym jest agent losowy, który w każdym kroku wybiera akcję na podstawie losowanych wartości. Wybiera on wartość ruchu $M$ oraz obrotu $R$ ze zbioru $\{-1, 0, 1\}$, a także losuje wartość $S \in \mathbb{R}$, określającą skłonność do oddania strzału.
+
+Poszczególne wartości oznaczają:
+\begin{itemize}
+    \item $M$ -- wartość określająca ruch do przodu lub do tyłu,
+    \item $R$ -- wartość określająca kierunek i intensywność obrotu,
+    \item $S$ -- wartość określająca skłonność agenta do oddania strzału.
+\end{itemize}
+
+Jeżeli $M$ jest dodatnie, agent wykonuje róch w przód. Jeżeli jest ujemne, agent wykonuje ruch w tył. A jeżeli $M$ jest równe 0, to agent będzie stać w miejscu.
+$R$ działa podobnie z tym, że wartość dodatnia oznacza obrót zgodnie z ruchem wskazówek zegara, a minusowa obrót w kierunku przeciwnym.
+Agent wykonuje strzał gdy wartość $S$ jest nie ujemna.
+
+\subsection{Agent uczący się}
+% Należy opisać zastosowany algorytm RL lub DRL, jego parametry oraz sposób implementacji. W przypadku Q-tab należy opisać reprezentację tablicy wartości. W przypadku DRL należy opisać wejścia modelu, wyjścia modelu, architekturę oraz sposób uczenia.
+
+Do implementacji agenta uczącego się użyto głębokiej sieci neuronowej z mechanizmem atencji.
+Wejściem modelu jest zbiór tokenów reprezentujący obiekty znajdujące się w środowisku:
+\begin{itemize}
+    \item Token przedstawiąjący agenta podejmującego decyzję,
+    \item Zbiór tokenów sojuszników, jeżeli występują w środowisku,
+    \item Zbiór tokenów przeciwników,
+    \item Zbiór tokenów pocisków, jeżeli występują w środowisku,
+\end{itemize}
+
+Wyjściami modelu są
+\begin{itemize}
+    \item trzy wartości związane z wyborem kierunku ruchu,
+    \item trzy wartości związane z wyborem kierunku obrotu,
+    \item dwie wartości związane z decyzją o oddaniu strzału,
+    \item przewidywaną wartość zwrotu dla aktualnego stanu środowiska.
+\end{itemize}
+
+Do uczenia modelu używany jest algorytm Proximal Policy Optimization (PPO). Jest to algorytm należący do grupy metod actor-critic, co oznacza,  że wykorzystuje dwie funkcje: politykę (actor), odpowiedzialną za wybór akcji, oraz funkcję wartości (critic), służącą do szacowania oczekiwanej wartości zwrotu dla danego stanu środowiska. 
+
+Charakterystyką cechą algorytmu jest mechanizm ograniczający wielkości zmian polityki pomiędzy kolejnymi aktualizacjami. W tym celu wprowadzono parametr $\epsilon$ oraz zdefiniowano stosunek prawdopodobieństw wykonania danej akcji:
+
+\begin{equation*}
+    r_t(\theta) = \frac{\pi_\theta(a_t|s_t)}{ \pi_{\theta old} ( a_t|s_t )}
+\end{equation*}
+gdzie:
+\begin{itemize}
+    \item $\pi_\theta(a_t|s_t)$ - prawdopodobieństwo wykonania akcji $a_t$ w stanie $s_t$ używając obecnej polityki
+    \item $\pi_{\theta old} ( a_t|s_t )$ - prawdopodobieństwo wykonania akcji $a_t$ w stanie $s_t$ używając polityki użytej podczas zbierania danych
+\end{itemize}
+
+Gdyby sieć była aktualizowana tylko raz dla danych z kroku $t$, wartość funkcji $r_t(\theta)$ wynosiło by zawsze 1, gdyż polityka $\pi_\theta$ w pierwzej epoce trenowania jest identyczna do polityki $\pi_{\theta old}$. Jednakże w algorytmie PPO dane są używane przez kilka epok trenowania, a z każdą epoką $\pi_\theta$ zaczyna odbiegać od $\pi_{\theta old}$, tym samym wartość funkcji $r_t(\theta)$ ulega zmianie.
+
+W celu ograniczenia wielkości aktualizacji polityki algorytm PPO wykorzystuje mechanizm przycinania. Funkcja celu polityki przyjmuje postać:
+
+\begin{equation*}
+    L^{\mathrm{CLIP}}_p(\theta) =     
+    \mathbb{E}_t \left[
+    \min \left(
+    r_t(\theta) A_t,
+    \operatorname{clip}(r_t(\theta), 1-\epsilon, 1+\epsilon) A_t
+    \right)
+    \right]
+\end{equation*}
+gdzie:
+\begin{itemize}
+    \item $A_t$ - przewaga określająca, o ile dana akcja okazała się lepsza lub gorsza od wartości oczekiwanej dla danego stanu,
+    \item $\operatorname{clip}$ - funkcja ograniczająca wartość argumentu do wskazanego przedziału,
+    \item $\epsilon$ - parametr określający dopuszczalny zakres zmian stosunku prawdopodobieństw,
+    \item $\mathbb{E}_t$ - wartość oczekiwana obliczana na podstawie próbek treningowych.
+\end{itemize}
+
+Przewaga definiowana jest jako różnica pomiędzy oczekiwaną wartością zwrotu po wykonaniu danej akcji a wartością oczekiwaną dla samego stanu:
+\begin{equation*}
+    A(s,a) = Q(s, a) - V(s)
+\end{equation*}
+
+gdzie:
+\begin{itemize}
+    \item $Q(s, a)$ - oczekiwana nagroda po wykonaniu akcji $a$ w stanie $s$,
+    \item $V(s)$ - oczekiwana wartość zwrotu w stanie $s$.
+\end{itemize}
+
+Ponieważ aktualizacja modelu odbywa się po zebraniu danych treningowych wraz z odpowiadającymi im nagrodami, do oszacowania zwrotu można wykorzystać zdyskontowaną sumę przyszłych nagród:
+\begin{equation*}
+    G_t = \sum_{k = 0}^{T-t-1} \gamma^k * R_{t + k + 1}
+\end{equation*}
+gdzie:
+\begin{itemize}
+    \item $R_t$ - nagroda otrzymana w kroku t
+    \item $T$ - liczba kroków w epizodzie
+    \item $\gamma$ - współczynnik dyskontowania określający wpływ przyszłych nagród na aktualną wartość zwrotu.
+\end{itemize}
+
+Na podstawie obliczonego zwrotu oraz wartości przewidywanej przez sieć neuronową można wyznaczyć przewagę w kroku $t$:
+
+\begin{equation*}
+    A_t = G_t - V(s_t)
+\end{equation*}
+
+Jako, że funkcja V również jest aproksymowana przez model, dla niej również musi zostać przeprowadzony trening. Jako, że celem funkcji V jest przewidzenie oczekiwanej nagrody, jako funkcję straty możemy użyć Mean Squared Error (MSE) pomiędzy wartością przewidzianą, a faktycznyn zwrotem w kroku $t$:
+
+\begin{equation*}
+    L_v = \frac{1}{n} \sum_{i=1}^{n}(y_i - \hat{y}_i)^2
+\end{equation*}
+
+gdzie:
+\begin{itemize}
+    \item $n$ - liczba elementów
+    \item $y_i$ - faktyczna wartość zwrotu
+    \item $\hat{y}$ - przewidziana wartość przewidziana
+\end{itemize}
+
+Jako, że błąd liczony jest dla jednej wartości w kroku $t$, a wartości $y_i$ oraz $\hat{y}_i$ oznaczają kolejno $G_t$ oraz $V(s_t)$ więc wzór na funkcję straty możemy zapisać jako:
+\begin{equation*}
+    L_v = (G_t - V(s_t))^2
+\end{equation*}
+

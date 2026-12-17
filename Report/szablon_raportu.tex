@@ -1,0 +1,345 @@
+\documentclass[12pt]{article}
+\input{article_style.tex}
+
+\title{Raport projektowy\\Uczenie się ze wzmocnieniem}
+\author{Imię i nazwisko studenta}
+\date{2026/2027}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Informacje podstawowe}
+
+\input{intro}
+
+\section{Temat i cel projektu}
+
+\subsection{Opis problemu}
+
+Projekt dotyczy środowiska, w którym sterowani sieciami neuronowymi
+agenci uczą się rywalizacji drużynowej z wykorzystaniem uczenia się przez
+wzmacnianie. W zależności od trybu rozgrywki drużyny zdobywają punkty
+za eliminowanie przeciwników, utrzymywanie punktu kontrolnego albo
+przejęcie flagi przeciwnika przy jednoczesnej obronie własnej. Postacie
+mogą prowadzić ataki na dystans, a po utracie wszystkich punktów
+wytrzymałości wracają do gry po upływie czasu odrodzenia.
+
+Problem obejmuje zarówno podejmowanie decyzji przez pojedynczego
+agenta, jak i współpracę z członkami jego drużyny oraz reagowanie na
+działania przeciwników. Środowisko ma służyć do prowadzenia meczów
+agentów, lokalnej gry człowieka z agentami oraz rejestrowania danych
+przydatnych do trenowania i porównywania modeli.
+
+\subsection{Cel agenta}
+
+% Celem agenta jest wspieranie własnej drużyny w realizacji celu
+% bieżącego trybu oraz utrudnianie tego zadania przeciwnikom. Oznacza to
+% odpowiednio: zdobywanie punktów przez eliminowanie przeciwników,
+% utrzymywanie kontroli nad punktem albo zdobywanie i zabezpieczanie
+% flag. Agent powinien przy tym poruszać się po mapie, wykorzystywać
+% dostępne wyposażenie i reagować na zmieniającą się sytuację.
+Celem agenta jest współpraca z swoją drużyną do realizacji celu bieżącego trybu oraz utrudnianie tego zadania przeciwnikom. Do tego celu agent musi nauczyć się poruszania po mapie, używania własnego wyposażenia, oraz wybieramnia strategicznie opłacalnych akcji i reagowania na zmieniającą się sytuację.
+
+Skuteczność można oceniać na podstawie wyniku drużyny, realizacji celu
+trybu, statystyk agentów oraz przebiegu meczu. Pojedyncze działanie
+agenta jest użyteczne, jeśli przyczynia się do osiagnięcia celu lub
+zwiększa szanse na wygraną drużyny; ostatecznym kryterium
+pozostaje rezultat całego meczu.
+
+\subsection{Uzasadnienie zastosowania uczenia się ze wzmocnieniem}
+
+Rozgrywkę można opisać jako sekwencję kroków, w których agent na
+podstawie dostępnych informacji wybiera działanie, a środowisko
+aktualizuje położenie postaci, stan ich wytrzymałości, przebieg walki
+i postęp realizacji celu. Każda decyzja wpływa na dalszy przebieg
+meczu.
+
+Ocena decyzji nie powinna ograniczać się do jej bezpośredniego skutku.
+Poświęcenie czasu na obronę flagi może nie przynieść natychmiastowego
+punktu, ale zapobiec porażce w dalszej części meczu. Natomiast decyzja o agresywnym zaatakowaniu przeciwnika może chwilowo pomóc powstrzymać przeciwnika, jednak mieć długotrwałe negatywne skutki strategiczne, które mogą ostatecznie prowadzić do przegrania meczu. Dlatego agent musi podejmować działania z pozytywnym skutkiem długoterminowym.
+
+
+\section{Formalizacja problemu RL/MDP}
+
+\subsection{Agent i środowisko}
+
+Środowisko jest meczem rozgrywanym na mapie przez dwie rywalizujące
+drużyny. Zawiera postacie, ich punkty wytrzymałości i wyposażenie do
+ataków na dystans, a zależnie od wybranego trybu również punkt
+kontrolny lub flagi.
+
+Agentem jest postać sterowana przez model. W każdym kroku otrzymuje
+obserwację, wybiera działanie, a środowisko aktualizuje sytuację na
+mapie i wynik meczu. W razie utraty wszystkich punktów wytrzymałości
+postać zostaje czasowo wyłączona z gry, po czym odradza się w
+wyznaczonym punkcie startowym. Pozostali agenci mogą w tym czasie
+kontynuować rozgrywkę. Ze względu na współzależność działań graczy
+przeciwnych drużyn problem ma charakter wieloagentowy.
+
+\subsection{Stan lub obserwacja}
+
+Stan środowiska obejmuje sytuację wszystkich postaci, przebieg meczu
+oraz stan obiektów związanych z celem bieżącego trybu. 
+Obesrawcja pojedyńczego agenta jest ograniczona do stanu własnego, stanu swoich sojuszników, informacji o celach oraz ograniczonych onformacji o przeciwnikach -- Ich ostatniej zanotowanej pozycji i pręckości. 
+
+\begin{center}
+\begin{tabular}{p{0.30\textwidth}p{0.60\textwidth}}
+\toprule
+Składowa stanu/obserwacji & Znaczenie \\
+\midrule
+Stan własny & 
+    \begin{itemize}
+        \item Pozycja -- Liczona względem środka mapy (Pozycja 0, 0), podawana jako wektor dwóch wartości,
+        \item Ruch -- Wektor opisujący prędkość oraz kierunek ruchu w odniesienu do mapy,
+        \item Zdrowie -- Wartość z zakresu [0, 1] będąca stosunkiem obecnego zdrowia do zdrowia maksymalnego,
+        \item Stan magazynka -- Ilość pocisków które agent może wystrzelić przed potrzebą przeładowania,
+        \item Odległośćod ścian -- Długość promienia od środka agenta do najbliższego oboektu w danym kierunku. Ilość promieni oraz zasięg pola widzenia jest kwestia do ustalenia
+    \end{itemize} \\
+% Pozycja, kierunek ruchu, zdrowie, amunicja agenta oraz odległości do nabliższych ścian \\
+Stany sojuszników & Pozycja podawana jako relatywna pozycja od agenta do sojusznika; ruch, zdrowie i stan magazynka jak w stanie własnym. Brak informacji o odległościach od ścian \\
+Stany celów & Pozycja celów podawana jako relatywna Pozycja od agenta do celu; dla flagi informacja, czy jest niesiona, a dla punktu kontrolnego -- czy jest przejmowany przez daną drużynę \\
+Stany przeciwników & 
+    \begin{itemize}
+        \item Ostatnia zanotowana pozycja -- Jeśli agent jest widoczny przez któregokolwiek sojusznika lub przez agenta, pozycja jest aktualizowana w każdym kroku symulacji. Podawana jako relatywna pozycja od agenta do przeciwnika.
+        \item Widoczność -- Wartość 0 oznacza, że przeciwnik nie jest widoczny przez agenta lub jego sojuszników, 1 oznacza, że jest widoczny.
+    \end{itemize} \\
+Stany pocisków & Pozycja podawana jako relatywna pozycja od agenta do pocisku;
+Ruch -- Wektor opisujący prędkość oraz kierunek ruchu w odniesienu do mapy,\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Warto zaznczyć, że ostatnia zanotowana pozycja przeciwnika jest zapisywana jako pozycja globalna na mapie, i jest zamieniana na pozycję relatywną do agenta podczas przesyłania informacji.
+
+
+\subsection{Akcje}
+
+% Akcje agenta powinny umożliwiać sterowanie postacią w zakresie
+% niezbędnym do prowadzenia rozgrywki: przemieszczanie się, prowadzenie
+% ataków na dystans oraz podejmowanie działań służących realizacji celu
+% trybu. Interakcja z punktem kontrolnym lub flagą następuje przez
+% zbliżenie się do nich na określoną odległość.
+Przestrzeń akcji agenta obejmuje sterowanie ruchem oraz możliwość prowadzenia ataków na dystans.
+
+\begin{center}
+\begin{tabular}{p{0.30\textwidth}p{0.60\textwidth}}
+\toprule
+Akcja & Opis \\
+\midrule
+Ruch & Wartość ze zbioru $\{-1, 0, 1\}$ oznaczająca ruch w pród lub tył, gdzie 
+\begin{itemize}
+    \item -1 oznacza róch w tył,
+    \item 0 oznacza stanie w miejscu,
+    \item 1 oznacza róch w przód
+\end{itemize}
+\\
+Obrót & Wartość ze zbioru $\{-1, 0, 1\}$ oznaczająca zmianę kąta, gdzie 
+\begin{itemize}
+    \item -1 oznacza obrót przeciwnie do ruchu wskazówek zegara,
+    \item 0 oznacza brak obrotu,
+    \item 1 oznacza róch zgodnie z ruchem wskazówek zegara
+\end{itemize}
+\\
+Atak & Wartość ciągła odpowiadająca za chęć wyprowadzenia ataku, jeżeli przekroczy 0. Wartość jest w przedziale $(-\infty, \infty)$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Funkcja nagrody}
+
+Nagroda uwzględnia zdarzenia związane z walką, realizacją celu oraz
+wynikiem meczu. Nagrody dodatnie są przyznawany przy wykonaniu akcji, które przyczyniają się do ewentualnej wygranej meczu, a negatywne za akcje prowadzące do przegranej.
+Ogólny zapis funkcji nagrody jest następujący:
+
+\begin{equation}
+    r_t = w_{\text{elim}} E_t
+          + w_{\text{cel}} C_t
+          + w_{\text{wygrana}} P_t
+          - w_{\text{śmierć}} D_t
+          - w_{\text{cel przeciwnika}} O_t
+          - w_{\text{przegrana}} L_t
+\end{equation}
+
+Gdzie zmienne oznaczają:
+\begin{itemize}
+    \item $E_t$ -- eliminację przeciwnika,
+    \item $C_t$ -- interakcję agenta z celem,
+    \item $P_t$ -- stosunek zdobytych punktów do ich maksymalnej liczby,
+    \item $D_t$ -- śmierć agenta,
+    \item $O_t$ -- interakcję przeciwnika z celem.
+\end{itemize}
+
+Zmienne te opisują wystąpienie lub wielkość danego zdarzenia w kroku, zgodnie
+z przyjętą implementacją. Współczynniki $w$ określają siłę nagrody
+lub kary i wymagają dobrania podczas implementacji oraz sprawdzenia
+w eksperymentach.
+
+Taki podział ma motywować agenta zarówno do skutecznej walki, jak
+i do realizowania celu trybu, przy jednoczesnym uwzględnieniu kosztu
+śmierci oraz niekorzystnych działań przeciwnika.
+
+\subsection{Warunki zakończenia epizodu}
+
+Epizod odpowiada pojedyńczemu meczowi. Kończy się po osiągnięciu przez jedną z druzyn ustalonego progu punktowego lub po przekroczeniu maksymalnego czasu epizodu. Punkty oraz progi są przyznawane zgodnie z założeniami danego trybu gry.
+
+Eliminacja pojedynczej postaci nie
+kończy epizodu - po określonym czasie postać odradza się i wraca do
+rozgrywki.
+
+\subsection{Założenia i ograniczenia środowiska}
+
+W projekcie nie uwzględniono dodatkowej akcji służącej do interakcji agentów z celami. Również nie uwzględniono żadnych dodatkowych elementów jak apteczki, a agenci mają nieograniczony dostęp do pocisków bez potrzeby zbierania dodatkowych, jedynie posiadając ograniczone pociski w magazynku. Kierunek strzału został ograniczony do kierunku ruchu bez możliwości dodatkowego celowania.
+
+% Środowisko zakłada rywalizację dwóch drużyn i trzy warianty celu:
+% eliminację przeciwników, kontrolę punktu oraz przejęcie flagi.
+% Postacie mają ograniczoną wytrzymałość, mogą atakować na dystans
+% i odradzają się po eliminacji. W trybach z obiektami celu interakcja
+% wymaga zbliżenia się do nich. W trybie flagi upuszczona po eliminacji
+% flaga może zostać podniesiona przez innego członka drużyny, a jeśli
+% nie zostanie podjęta w określonym czasie, wraca na miejsce początkowe.
+
+
+
+% Opis projektu nie określa szczegółów fizyki ruchu, geometrii i liczby
+% map, widoczności przeciwników, parametrów wyposażenia, czasu odrodzenia,
+% ani dokładnych limitów i reguł punktacji wszystkich trybów. Nie określa
+% również algorytmu uczenia, przestrzeni obserwacji i akcji ani
+% parametrów nagrody. Są to elementy wymagające doprecyzowania podczas
+% projektowania i implementacji; raport nie zakłada ich konkretnych
+% wartości.
+
+
+
+
+\input{implementacja.tex}
+
+
+
+\section{Plan eksperymentów}
+
+% Należy opisać eksperymenty zaplanowane w celu oceny działania agenta.
+
+Do oceny działania agenta zaplanowano wykonanie eksperynetów opisanych w tabeli poniżej:
+
+\begin{center}
+\begin{tabular}{p{0.24\textwidth}p{0.30\textwidth}p{0.30\textwidth}}
+\toprule
+Eksperyment & Co jest zmieniane? & Co jest mierzone? \\
+\midrule
+E1 & Porównanie z agentem losowym & średnia długość życia na drużynę, średnia ilość eliminacji na drużynę \\
+E2 & Wartości nagród i kar funkcji nagrody & średnia długość życia na drużynę, średnia ilość eliminacji na drużynę \\
+E3 & Wpływ parametru $\epsilon$ & średnia długość życia na drużynę, średnia ilość eliminacji na drużynę \\
+
+\bottomrule
+\end{tabular}
+\end{center}
+
+% W tej sekcji należy wskazać:
+% \begin{itemize}
+%     \item liczbę epizodów uczenia,
+%     \item liczbę powtórzeń eksperymentu albo uzasadnienie braku powtórzeń,
+%     \item parametry uczenia,
+%     \item metryki oceny,
+%     \item warianty środowiska, map lub funkcji nagrody,
+%     \item sposób porównania z agentem bazowym.
+% \end{itemize}
+
+Celem pierwszego eksperymentu jest sprawdzenie, czy zastosowanie agenta uczącego się rzeczywiście daje przewagę nad agentem losowym. W ramach eksperymentu dwie drużyny, jedna złożona z agentów uczących się, druga z agentów losowych, zostaną rozstawione w środowisku w celu rywalizacji.
+
+Drgi eksperyment pozwoli na sprawdzenie jak zmiana funkcji nagrody wpłynie na kształtowanie zachowania agenta w trakcie uczenia. W środowisku zostaną umieszczone dwie drużyne używające różnych funkcji nagród. Szczególnie można zbadać przypadek, gdzie nagroda za trafienie przeciwnika jest większa lub mniejsza od kary za zostanie trafionym, co może powodować większą chęć do chowania się lub agresywnego atakowania przeciwników.
+
+Trzeci eksperyment pozwoli na zbadanie wpływu parametru użytego algorytmu na skuteczność uczenia. W eksperymencie będzie można zbadać jak niskie lub wysokie wartości wpływają na szybkość trenowania.
+
+Wszystkie eksperymenty zostaną przeprowadzone dla 5000 epizodów.
+
+Eksperymenty będą powtarzane 5 razy w celu eliminacji sytuacji, w których długoterminowa efektywność drużyny wywodzi się z przypadkowych zdarzeń na początku uczenia.
+
+Na podstawie średniej długości życia oraz średniej ilości eliminacji można wydedukować zachowanie drużyny.
+Jeżeli drużyna ma małą długość życia i małą ilość eliminacji, to oznacza, że druga drużyna lepiej przystosowuje się do środowiska.
+
+W przypadku gdy i długość życia i ilość eliminacji są wysokie, można przypuszczać, że drużyna przystosowałą się do środowiska lepiej niż drużyna przeciwna.
+
+Mała długość życia wraz z dużą ilością eliminacji wskazuje tendencję do agresywnego atakowania i większego zważania na eliminację przeciwników niż na przeżycie.
+
+Duża długość życia i mało eliminacji mówi o tendencji do chowania się i unikania konfliktów.
+
+
+\section{Wyniki}
+
+W tej sekcji należy przedstawić wyniki eksperymentów. Wyniki powinny być pokazane w postaci tabel, wykresów lub czytelnych zestawień.
+
+\begin{center}
+\begin{tabular}{p{0.28\textwidth}p{0.20\textwidth}p{0.20\textwidth}p{0.20\textwidth}}
+\toprule
+Wariant & Średni zwrot & Skuteczność & Długość epizodu \\
+\midrule
+Agent bazowy & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+Agent RL/DRL & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+    \centering
+    \fbox{\parbox{0.82\textwidth}{\centering Miejsce na wykres procesu uczenia}}
+    \caption{Przykładowy wykres procesu uczenia agenta.}
+\end{figure}
+
+\section{Analiza i wnioski}
+
+Należy zinterpretować wyniki. W tej części należy odpowiedzieć m.in. na pytania:
+\begin{itemize}
+    \item Czy agent uczący się działa lepiej niż agent bazowy?
+    \item Jak zmieniało się zachowanie agenta w trakcie uczenia?
+    \item Które elementy środowiska były najtrudniejsze?
+    \item Czy funkcja nagrody prowadziła do oczekiwanego zachowania?
+    \item Czy wystąpiły przypadki niepożądanego zachowania agenta?
+    \item Jakie są najważniejsze ograniczenia rozwiązania?
+\end{itemize}
+
+\section{Instrukcja uruchomienia}
+
+Należy opisać sposób uruchomienia projektu od czystego repozytorium. Przykładowo:
+
+\begin{verbatim}
+git clone https://github.com/...
+cd nazwa-repozytorium
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python src/main.py
+\end{verbatim}
+
+Należy również wskazać, jak odtworzyć eksperymenty oraz gdzie zapisywane są wyniki.
+
+\section{Wsparcie AI}
+
+W tej sekcji należy obowiązkowo opisać wykorzystanie narzędzi sztucznej inteligencji. Jeżeli student nie korzystał z takich narzędzi, należy wpisać jednoznaczną informację, że nie korzystano ze wsparcia AI.
+
+\begin{center}
+\begin{tabular}{p{0.13\textwidth}p{0.19\textwidth}p{0.21\textwidth}p{0.27\textwidth}}
+\toprule
+Data & Narzędzie/model & Cel użycia & Transkrypt / link / zakres \\
+\midrule
+Do uzupełnienia & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+Do uzupełnienia & Do uzupełnienia & Do uzupełnienia & Do uzupełnienia \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Należy zapisać transkrypty rozmów z modelami AI wraz z datą oraz nazwą modelu. Jeżeli rozmowa odbywała się poza narzędziami programistycznymi, należy dodatkowo udostępnić całą rozmowę poprzez link, o ile użyte narzędzie umożliwia takie udostępnienie.
+
+Student powinien także wyjaśnić, które elementy wygenerowane lub zasugerowane przez AI zostały samodzielnie sprawdzone, zmodyfikowane albo odrzucone.
+
+\section{Literatura}
+
+W tej sekcji należy wskazać wykorzystane źródła: książki, artykuły naukowe, dokumentację bibliotek, materiały wykładowe oraz inne źródła użyte podczas pracy nad projektem.
+
+\begin{thebibliography}{9}
+\bibitem{sutton_barto}
+R. S. Sutton, A. G. Barto, \textit{Reinforcement Learning: An Introduction}, 2nd ed., MIT Press, 2018.
+\end{thebibliography}
+
+\end{document}
